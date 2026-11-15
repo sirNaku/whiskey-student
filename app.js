@@ -3,7 +3,7 @@
    and (from v1.2) the Plan tab: calendar, idea bank, strategy and settings. */
 (() => {
 "use strict";
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.2.1";
 const wideMQ = matchMedia("(min-width: 1000px)");
 const isWide = () => wideMQ.matches;
 
@@ -1004,8 +1004,23 @@ function ghError(status, cfg){
 }
 let publishing = false;
 async function publishSite(logEl){
+  // Use what's typed in the settings form, even if Save wasn't tapped.
+  const form = $("#ghF");
+  if (form) {
+    const d = Object.fromEntries(new FormData(form).entries()); for (const k in d) d[k] = d[k].trim();
+    const cur = kv.github || {};
+    const next = {owner:d.owner, repo:d.repo, branch:d.branch || "main", dir:d.dir || "src/data", token:d.token};
+    if (JSON.stringify(next) !== JSON.stringify({owner:cur.owner, repo:cur.repo, branch:cur.branch, dir:cur.dir, token:cur.token})) await setKV("github", next);
+  }
   const cfg = kv.github || {};
-  if (!cfg.owner || !cfg.repo || !cfg.token) { toast("Add your GitHub details first."); return; }
+  const missing = [!cfg.owner && "GitHub username", !cfg.repo && "website repository", !cfg.token && "access token"].filter(Boolean);
+  if (missing.length) {
+    const msg = "Add your " + missing.join(", ").replace(/, ([^,]*)$/, " and $1") + " in GitHub settings, then tap Publish now.";
+    logEl.hidden = false; logEl.textContent = msg; toast(msg);
+    const det = $(".gh"); if (det) det.open = true;
+    const first = !cfg.owner ? "#g-owner" : !cfg.repo ? "#g-repo" : "#g-token"; $(first)?.focus();
+    return;
+  }
   if (!navigator.onLine) { toast("You're offline. Publish when you have signal."); return; }
   if (publishing) return; publishing = true;
   const log = []; logEl.hidden = false; logEl.textContent = "Publishing…";
@@ -1106,15 +1121,15 @@ async function renderData(){
       <label class="btn filebtn"><input type="file" accept="application/json,.json" id="impIn">Choose backup file</label></div>
     <div class="card publish"><h2>Publish to your website</h2>
       <p>Sends pours marked <b>Show on my website</b> (${entries.filter(e => e.showOnSite).length} now) and posted YouTube videos (${content.filter(c => c.status === "Posted" && /^https?:/.test(c.link||"") && /YouTube|Short/.test(c.platform)).length} now) to your website’s GitHub repo. ${kv.lastPublish ? `Last published <b style="color:var(--ink)">${esc(fmtStamp(kv.lastPublish))}</b>.` : "Not published yet."}</p>
-      <div class="btnrow"><button class="btn primary" type="button" id="pubBtn" ${(kv.github||{}).token ? "" : "disabled"}>Publish now</button></div>
+      <div class="btnrow"><button class="btn primary" type="button" id="pubBtn">Publish now</button></div>
       <pre class="publog" id="pubLog" hidden></pre>
       <details class="gh" ${(kv.github||{}).token ? "" : "open"}><summary>GitHub settings</summary>
         <form id="ghF" class="fg" style="margin-top:10px" autocomplete="off">
-          <div class="f"><label for="g-owner">Username</label><input id="g-owner" name="owner" value="${esc((kv.github||{}).owner||"")}" placeholder="your-github-name" autocapitalize="off" spellcheck="false"></div>
-          <div class="f"><label for="g-repo">Website repository</label><input id="g-repo" name="repo" value="${esc((kv.github||{}).repo||"")}" placeholder="whiskey-student-site" autocapitalize="off" spellcheck="false"></div>
+          <div class="f"><label for="g-owner">Username</label><input id="g-owner" name="owner" value="${esc((kv.github||{}).owner||"")}" placeholder="e.g. sirNaku" autocapitalize="off" spellcheck="false"></div>
+          <div class="f"><label for="g-repo">Website repository</label><input id="g-repo" name="repo" value="${esc((kv.github||{}).repo||"")}" placeholder="e.g. whiskey-student-site" autocapitalize="off" spellcheck="false"></div>
           <div class="f"><label for="g-branch">Branch</label><input id="g-branch" name="branch" value="${esc((kv.github||{}).branch||"main")}" autocapitalize="off" spellcheck="false"></div>
           <div class="f"><label for="g-dir">Data folder</label><input id="g-dir" name="dir" value="${esc((kv.github||{}).dir||"src/data")}" autocapitalize="off" spellcheck="false"></div>
-          <div class="f wide"><label for="g-token">Access token</label><input id="g-token" name="token" type="password" value="${esc((kv.github||{}).token||"")}" placeholder="github_pat_…" autocapitalize="off" spellcheck="false"></div>
+          <div class="f wide"><label for="g-token">Access token</label><input id="g-token" name="token" type="password" value="${esc((kv.github||{}).token||"")}" placeholder="Paste your token (starts with github_pat_)" autocapitalize="off" spellcheck="false"></div>
           <p class="muted small f wide" style="margin:0">Use a fine-grained token limited to the website repo only, with <b>Contents: Read and write</b>. It’s stored on this device only and is never included in backups. Each device needs it entered once.</p>
           <div class="f wide"><button class="btn" type="submit">Save settings</button></div></form></details></div>
     <div class="card"><h2>Field notes for Phase 2</h2>
