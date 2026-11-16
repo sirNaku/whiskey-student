@@ -3,7 +3,8 @@
    and (from v1.2) the Plan tab: calendar, idea bank, strategy and settings. */
 (() => {
 "use strict";
-const APP_VERSION = "1.2.1";
+const APP_VERSION = "1.2.2";
+let swReg = null, waitingWorker = null;   // service-worker update state (see "updates" below)
 const wideMQ = matchMedia("(min-width: 1000px)");
 const isWide = () => wideMQ.matches;
 
@@ -1138,11 +1139,14 @@ async function renderData(){
     <div class="card"><h2>Storage</h2>
       <p>${esc(usage || "Storage details aren't available in this browser.")}${persisted === true ? " Protected from automatic clean-up." : persisted === false ? " The browser may clear it if the device runs low on space." : ""}</p>
       ${persisted === false ? `<button class="btn" type="button" id="persistBtn">Protect my data</button>` : ""}
-      <p style="margin-top:12px;font-size:13px">Whiskey Student · Phase 1 · v${APP_VERSION}</p></div>
+      <p style="margin-top:12px;font-size:13px">Whiskey Student · Phase 1 · v${APP_VERSION}</p>
+      <div class="btnrow">${waitingWorker ? `<button class="btn primary" type="button" id="updNow">Update to the new version</button>` : `<button class="btn" type="button" id="updCheck">Check for updates</button>`}</div></div>
     <div class="card kbd-card"><h2>Keyboard shortcuts</h2>
       <dl class="kv"><dt><kbd>N</kbd></dt><dd>New pour</dd><dt><kbd>P</kbd></dt><dd>Plan</dd><dt><kbd>/</kbd></dt><dd>Search the journal</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next entry</dd><dt><kbd>E</kbd></dt><dd>Edit the open entry</dd><dt><kbd>⌘</kbd> <kbd>S</kbd></dt><dd>Save entry</dd></dl></div></div>`;
   $("#bkFull").onclick = () => exportBackup(true);
   $("#pubBtn").onclick = () => publishSite($("#pubLog"));
+  if ($("#updNow")) $("#updNow").onclick = applyUpdate;
+  if ($("#updCheck")) $("#updCheck").onclick = () => checkForUpdate(true);
   $("#ghF").onsubmit = async ev => {
     ev.preventDefault(); const d = Object.fromEntries(new FormData(ev.target).entries());
     for (const k in d) d[k] = d[k].trim();
@@ -1165,19 +1169,38 @@ async function renderData(){
   history.replaceState(route, "");
   render();
   const last = localStorage.getItem("wsj-last-backup");
-  if (entries.length >= 3 && (!last || Date.now() - Date.parse(last) > 14*864e5)) setTimeout(() => toast("It's been a while since your last backup.", {label:"Back up", run:() => go({name:"data"})}), 1200);
+  if (entries.length >= 3 && (!last || Date.now() - Date.parse(last) > 14*864e5)) setTimeout(() => { if (!waitingWorker) toast("It's been a while since your last backup.", {label:"Back up", run:() => go({name:"data"})}); }, 1200);
 })();
 
+/* ---------------- updates ----------------
+   A new version downloads in the background. When it's ready the app says so
+   (a message plus a button in Data that stays until you tap it), including when
+   the download finished while the app was closed. */
+function applyUpdate(){ if (waitingWorker) waitingWorker.postMessage("skipWaiting"); else location.reload(); }
+function announceUpdate(w){
+  waitingWorker = w;
+  toast("A new version is ready.", {label:"Update", run:applyUpdate});
+  if (route.name === "data") renderData();
+}
+async function checkForUpdate(manual){
+  if (!swReg) { if (manual) toast("Updates need the installed app online."); return; }
+  try { await swReg.update(); } catch { if (manual) toast("Couldn't check for updates. Try again with signal."); return; }
+  if (swReg.waiting && navigator.serviceWorker.controller) announceUpdate(swReg.waiting);
+  else if (manual && !swReg.installing) toast(`You're on the latest version (v${APP_VERSION}).`);
+}
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("sw.js").then(reg => {
+  navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).then(reg => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) announceUpdate(reg.waiting);
     reg.addEventListener("updatefound", () => {
       const nw = reg.installing;
       nw && nw.addEventListener("statechange", () => {
-        if (nw.state === "installed" && navigator.serviceWorker.controller)
-          toast("A new version is ready.", {label:"Update", run:() => { nw.postMessage("skipWaiting"); }});
+        if (nw.state === "installed" && navigator.serviceWorker.controller) announceUpdate(nw);
       });
     });
+    reg.update().catch(() => {});
   }).catch(() => {});
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkForUpdate(false); });
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }

@@ -1,10 +1,11 @@
 /* Offline support. Bump CACHE when you change any app file so phones pick up the update. */
-const CACHE = "whiskey-student-v1.2.1";
+const CACHE = "whiskey-student-v1.2.2";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "seed.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  // cache: "reload" skips the browser's copy so a new version never stores old files.
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache:"reload"})))));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
