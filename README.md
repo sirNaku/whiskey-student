@@ -1,10 +1,38 @@
-# Whiskey Student — Phase 1 (v1.2)
+# Whiskey Student — Phase 1 (v1.3.1)
 
 Personal whiskey tasting journal and content planner that installs on your iPhone or iPad Pro like an app. Everything (entries, photos, field notes, calendar, ideas and strategy) is saved on the device itself. It works offline, which helps at distilleries and in rickhouses with no signal.
 
 One app, one link: the layout adapts to the screen it's on.
 
-## What's new in v1.2: the Plan tab
+## v1.3.1: calendar starts Nov 29 / Nov 30
+
+- The 12-week calendar now starts with the first batch shoot on **Sun Nov 29** and the first post on **Mon Nov 30**, running to **Sun Feb 21, 2027**. Holiday posts sit on their real dates (gift guide in Week 1, light weeks at Christmas and New Year's, Burns Night on Mon Jan 25, Valentine's in Week 11).
+- Distillery shoots: Frederick County rye trail **Sun Jan 17**, Catoctin Creek **Sun Feb 7**.
+- **Goal:** 1,000 Instagram followers by **Feb 21**, with checkpoints of 700 by Dec 31 and 850 by Jan 31. Your count logged on or before Nov 30 is the starting line.
+- When you open the update, the old calendar is replaced. Any post you'd already edited (script, shot list, link, status, dates, hook or notes) is kept exactly as you left it, and the app tells you how many. The growth plan in Strategy is updated too, unless you'd edited it.
+- The Thanksgiving post moved to the idea bank as "Holiday table pours".
+
+## What's new in v1.3: the post planner
+
+Tap any post in **Plan → Today** or **Plan → Calendar** (or **Plan a post**) to open the post planner:
+
+- **Content idea:** title, platform, status, pillar, series, and the hook.
+- **Dates:** shoot date, post date and post time. Changing the post date moves the post on your calendar.
+- **Shot list:** one shot per line, with a running count.
+- **Script:** word count and roughly how long it runs spoken.
+- **Notes and after posting:** notes, the link once it's live, and the journal entry it's about.
+
+Unsaved changes are protected: if you leave the planner without saving, the app asks first. `⌘ S` saves on the Magic Keyboard.
+
+### Publish plan → strategy site
+
+**Plan → Calendar → Publish plan** sends your calendar to the strategy site, whose Calendar page then shows every post on its new date. Click a post there to see its details. Only titles, platforms, pillars, series and dates go out. **Scripts, shot lists, hooks and notes never leave the app.** **Data → Publish now** sends both the website and the plan.
+
+One-time setup:
+1. **Data → GitHub settings → Strategy site repository:** `whiskey-student-strategy`, then **Save settings**.
+2. Give your token access to that repo: GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens** → your token → **Edit** → **Repository access** → add `whiskey-student-strategy` → **Update**. The token itself doesn't change, so there's nothing to re-enter in the app.
+
+## The Plan tab (v1.2)
 
 HQ now lives inside the app. Tap **Plan** (or press `P` on the Magic Keyboard). It has four views:
 
@@ -113,7 +141,10 @@ Everything lives only on the device. If the device is lost or the app is deleted
 
 ## Updating the app later
 
-When you change any file, also change the `CACHE` name at the top of `sw.js` (e.g. `v1.2.0` → `v1.2.1`) and push.
+After uploading, wait about 10 minutes (GitHub Pages caching), then open the app. It shows **A new version is ready → Update**, and **Data → Update to the new version** stays available until you tap it. **Data → Check for updates** checks on demand.
+
+
+When you change any file, also change the `CACHE` name at the top of `sw.js` and `APP_VERSION` at the top of `app.js` (e.g. `v1.3.0` → `v1.3.1`) and push.
 
 ## Phase 1 → Phase 2
 

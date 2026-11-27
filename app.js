@@ -3,7 +3,7 @@
    and (from v1.2) the Plan tab: calendar, idea bank, strategy and settings. */
 (() => {
 "use strict";
-const APP_VERSION = "1.2.2";
+const APP_VERSION = "1.3.1";
 let swReg = null, waitingWorker = null;   // service-worker update state (see "updates" below)
 const wideMQ = matchMedia("(min-width: 1000px)");
 const isWide = () => wideMQ.matches;
@@ -116,7 +116,7 @@ let draft = null, dirty = false;
 const listState = {q:"", cat:"", sort:"date"};
 
 function go(next, {push = true} = {}){
-  if (route.name === "edit" && dirty && next.name !== "edit") {
+  if ((route.name === "edit" || route.name === "item") && dirty && next.name !== route.name) {
     toast("You have unsaved changes.", {label:"Discard", run:() => { dirty = false; draft = null; go(next, {push}); }});
     return;
   }
@@ -126,7 +126,7 @@ function go(next, {push = true} = {}){
 }
 window.addEventListener("popstate", ev => {
   const next = ev.state || {name:"journal"};
-  if (route.name === "edit" && dirty) { history.pushState(route, ""); toast("You have unsaved changes.", {label:"Discard", run:() => { dirty = false; draft = null; go(next, {push:false}); }}); return; }
+  if ((route.name === "edit" || route.name === "item") && dirty) { history.pushState(route, ""); toast("You have unsaved changes.", {label:"Discard", run:() => { dirty = false; draft = null; go(next, {push:false}); }}); return; }
   route = next; render(); window.scrollTo({top:0});
 });
 $$(".tabs button").forEach(b => b.onclick = () => {
@@ -603,8 +603,13 @@ const PILLAR_KEY = {"Tasting & Reviews":"tasting","Learning Journey POV":"journe
 const STATUSES = ["Idea","Planned","Scripted","Shot","Edited","Scheduled","Posted"];
 const PLATFORMS = ["Instagram Reel","Instagram Reel + Short","Instagram Carousel","Instagram Story","Instagram Trial Reel","YouTube","YouTube Short","Shoot"];
 const SERIES = ["Buy / Bar Pour / Pass","Blind Friday","Study Hall","Whiskey in 60","Lost Bottles","What I Got Wrong","Behind the Bar","Distillery Diaries","Ma-RYE-land","Journal Flip"];
-const IG_GOAL = 1000, GOAL_DATE = "2027-01-31";
-const CHECKPOINTS = [["2026-11-03",533],["2026-11-30",650],["2026-12-31",800],["2027-01-31",1000]];
+const IG_GOAL = 1000, PLAN_START = "2026-11-30", GOAL_DATE = "2027-02-21";
+// Pace targets for the 12-week plan. The starting line is your last logged count on or before Nov 30.
+function checkpoints(){
+  const before = (kv.metrics || []).filter(m => m.ig != null && m.date <= PLAN_START).sort((a,b) => a.date.localeCompare(b.date));
+  const base = before.length ? before[before.length - 1].ig : 533;
+  return [[PLAN_START, base], ["2026-12-31", 700], ["2027-01-31", 850], [GOAL_DATE, IG_GOAL]];
+}
 const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const pkey = p => PILLAR_KEY[p] || "none";
 const isoOf = d => d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
@@ -627,8 +632,10 @@ async function saveIdea(x){ x.updatedAt = new Date().toISOString(); await put("i
   const i = ideas.findIndex(y => y.id === x.id); if (i >= 0) ideas[i] = clone(x); else ideas.push(clone(x)); }
 
 /* first run of v1.2: load the strategy, growth plan, 60 ideas and the 12-week calendar */
+let migrationNote = "";
 async function seedPlan(){
-  if (kv.seeded || !window.WS_SEED) return;
+  if (!window.WS_SEED) return;
+  if (kv.seeded) return migrateCalendar();
   const S = window.WS_SEED, now = new Date().toISOString();
   const tx = idb.transaction(["content","ideas","kv"], "readwrite");
   for (const c of S.content) tx.objectStore("content").put({...c, createdAt:now, updatedAt:"2026-11-10T00:00:00.000Z"});
@@ -637,8 +644,41 @@ async function seedPlan(){
   tx.objectStore("kv").put({key:"template", value:S.template});
   tx.objectStore("kv").put({key:"metrics", value:[{date:"2026-11-03", ig:533, yt:null}]});
   tx.objectStore("kv").put({key:"seeded", value:now});
+  tx.objectStore("kv").put({key:"calendar", value:S.calendar});
   await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
   await loadPlan();
+}
+
+/* Calendar v2 (Nov 30 start). Replaces the first 12-week calendar, but keeps any post you edited
+   (script, shot list, link, status, dates, hook or notes changed) exactly as you left it. */
+const docHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "-" + s.length; };
+async function migrateCalendar(){
+  const S = window.WS_SEED;
+  if (!S.calendar || kv.calendar === S.calendar) return;
+  const R = S.retired || {}, now = new Date().toISOString();
+  const untouched = c => { const r = R[c.id]; if (!r) return false;
+    return c.title === r.title && (c.postDate||"") === r.postDate && (c.shootDate||"") === r.shootDate && (c.time||"") === r.time &&
+      (c.hook||"") === r.hook && (c.notes||"") === r.notes && c.status === r.status && c.platform === r.platform && (c.pillar||"") === r.pillar &&
+      !c.shotList && !c.script && !c.link && !c.entryId; };
+  let kept = 0, docKept = false;
+  const tx = idb.transaction(["content","ideas","kv"], "readwrite");
+  for (const c of content) {
+    if (!R[c.id]) continue;
+    if (untouched(c)) tx.objectStore("content").delete(c.id); else kept++;
+  }
+  const have = new Set(content.map(c => c.id));
+  for (const c of S.content) if (!have.has(c.id)) tx.objectStore("content").put({...c, createdAt:now, updatedAt:now});
+  const haveIdeas = new Set(ideas.map(x => x.id));
+  for (const x of S.ideas) if (!haveIdeas.has(x.id)) tx.objectStore("ideas").put({...x, updatedAt:now});
+  for (const d of S.docs) {
+    const cur = kv["doc:" + d.id], old = (S.retiredDocs || {})[d.id];
+    if (!cur) tx.objectStore("kv").put({key:"doc:" + d.id, value:{...d, updatedAt:now}});
+    else if (old && cur.markdown !== d.markdown) { if (docHash(cur.markdown) === old) tx.objectStore("kv").put({key:"doc:" + d.id, value:{...d, updatedAt:now}}); else docKept = true; }
+  }
+  tx.objectStore("kv").put({key:"calendar", value:S.calendar});
+  await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  await loadPlan();
+  migrationNote = "Your calendar now starts Mon Nov 30 and runs to Feb 21." + (kept ? ` ${kept} post${kept === 1 ? "" : "s"} you’d edited ${kept === 1 ? "was" : "were"} kept as you left ${kept === 1 ? "it" : "them"}.` : "") + (docKept ? " Your edited growth plan was kept." : "");
 }
 
 let planTab = "today", weekOffset = 0, calMode = "month";
@@ -674,13 +714,14 @@ function renderToday(){
   const lastIG = [...metrics].reverse().find(m => m.ig != null);
   const lastYT = [...metrics].reverse().find(m => m.yt != null);
   const ig = lastIG ? lastIG.ig : 533;
+  const CHECKPOINTS = checkpoints();
   const expected = (() => { for (let i = 1; i < CHECKPOINTS.length; i++) { const [d1,v1] = CHECKPOINTS[i]; const [d0,v0] = CHECKPOINTS[i-1];
       if (t <= d1) { const f = (dateOf(t) - dateOf(d0)) / (dateOf(d1) - dateOf(d0)); return Math.round(v0 + Math.max(0, Math.min(1, f)) * (v1 - v0)); } } return IG_GOAL; })();
-  const next = CHECKPOINTS.find(([d]) => d >= t);
+  const next = CHECKPOINTS.slice(1).find(([d]) => d >= t);
   const weeksLeft = Math.max(1, (dateOf(GOAL_DATE) - dateOf(t)) / (7 * 864e5));
   const perWeek = Math.max(0, Math.ceil((IG_GOAL - ig) / weeksLeft));
   const pct = Math.min(100, Math.round(ig / IG_GOAL * 100));
-  const pace = ig >= IG_GOAL ? `<b class="ok">Goal reached.</b> Time for media kit v1.` : ig >= expected ? `<b class="ok">On pace</b> (target today ≈ ${expected}).` : `<b class="warn">${expected - ig} behind pace</b> (target today ≈ ${expected}). See Growth plan §9.`;
+  const pace = ig >= IG_GOAL ? `<b class="ok">Goal reached.</b> Time for media kit v1.` : t < PLAN_START ? `Posting starts <b>Mon Nov 30</b>. Log your count that morning as your starting line.` : ig >= expected ? `<b class="ok">On pace</b> (target today ≈ ${expected}).` : `<b class="warn">${expected - ig} behind pace</b> (target today ≈ ${expected}). See Growth plan §9.`;
 
   // this week
   const weekHTML = days.map(d => {
@@ -710,7 +751,7 @@ function renderToday(){
         <div class="goal-n"><span class="big">${ig}</span><span class="muted"> / ${IG_GOAL} followers</span></div>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${IG_GOAL}" aria-valuenow="${ig}" aria-label="Followers toward ${IG_GOAL}"><span style="width:${pct}%"></span></div>
         <p>${pace}</p>
-        <p class="muted small">${ig < IG_GOAL ? `Needs about <b>${perWeek} a week</b> to reach ${IG_GOAL} by Jan 31.` : ""}${next && ig < IG_GOAL ? ` Next checkpoint: ${next[1]} by ${fmtDate(next[0])}.` : ""}${lastYT ? ` YouTube: <b>${lastYT.yt}</b> subscribers.` : ""}</p>
+        <p class="muted small">${ig < IG_GOAL ? `Needs about <b>${perWeek} a week</b> to reach ${IG_GOAL} by Feb 21.` : ""}${next && ig < IG_GOAL ? ` Next checkpoint: ${next[1]} by ${fmtDate(next[0])}.` : ""}${lastYT ? ` YouTube: <b>${lastYT.yt}</b> subscribers.` : ""}</p>
         <form class="logf" id="logF"><label class="sr" for="lgIG">Instagram followers</label><input id="lgIG" type="number" inputmode="numeric" min="0" placeholder="IG followers">
           <label class="sr" for="lgYT">YouTube subscribers</label><input id="lgYT" type="number" inputmode="numeric" min="0" placeholder="YT subs">
           <button class="btn small primary" type="submit">Log</button></form>
@@ -762,7 +803,9 @@ function renderCalendar(){
   let html = `<div class="cal-head"><h2>${calMode === "month" ? esc(title) : "By status"}</h2><div class="btnrow">
     <div class="seg mini" role="group" aria-label="View"><button type="button" data-mode="month" aria-pressed="${calMode==="month"}">Month</button><button type="button" data-mode="board" aria-pressed="${calMode==="board"}">Board</button></div>
     ${calMode === "month" ? `<button class="btn small ghost" type="button" id="mPrev" aria-label="Previous month">‹</button><button class="btn small ghost" type="button" id="mNow">Today</button><button class="btn small ghost" type="button" id="mNext" aria-label="Next month">›</button>` : ""}
+    <button class="btn small ghost" type="button" id="calPub">Publish plan</button>
     <button class="btn small" type="button" id="calAdd">Plan a post</button></div></div>
+    <pre class="publog" id="calLog" hidden></pre>
     <div class="legend">${PILLARS.map(p => `<span>${pillarDot(p)}${esc(p)}</span>`).join("")}<span><span class="pdot dashed"></span>Shoot day</span></div>`;
   if (calMode === "board") {
     html += `<div class="board">${STATUSES.map(s => { const list = content.filter(c => c.status === s && c.platform !== "Shoot").sort((a,b) => (itemDate(a)||"9").localeCompare(itemDate(b)||"9"));
@@ -794,51 +837,80 @@ function renderCalendar(){
     $("#mNext").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth()+1, 1); renderCalendar(); };
     $("#mNow").onclick = () => { const d = new Date(); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); renderCalendar(); }; }
   $("#calAdd").onclick = () => openItem("", {});
+  $("#calPub").onclick = () => { if (!(kv.github||{}).strategyRepo) { toast("Add your strategy site repository in Data → GitHub settings.", {label:"Open", run:() => go({name:"data"})}); return; } publishSite($("#calLog"), {only:"plan"}); };
   $$("[data-item]", body).forEach(b => b.onclick = ev => { ev.stopPropagation(); openItem(b.dataset.item); });
   $$("[data-day]", body).forEach(c => c.onclick = () => openItem("", {postDate:c.dataset.day}));
 }
 
-/* ---------- Item editor (a post or a shoot) ---------- */
+/* ---------- Post planner (a post or a shoot) ---------- */
 function renderItem(){
   const existing = content.find(c => c.id === route.id);
-  const c = existing ? clone(existing) : Object.assign({id:uid("c"), title:"", pillar:"", series:"", platform:"Instagram Reel", status:"Planned", shootDate:"", postDate:"", time:"", hook:"", notes:"", link:"", entryId:""}, route.preset || {});
-  setHeader({eyebrow: existing ? "Edit post" : "Plan a post", title: c.title || (c.platform === "Shoot" ? "New shoot" : "New post"), back:true});
+  const c = existing ? clone(existing) : Object.assign({id:uid("c"), title:"", pillar:"", series:"", platform:"Instagram Reel", status:"Planned", shootDate:"", postDate:"", time:"", hook:"", shotList:"", script:"", notes:"", link:"", entryId:""}, route.preset || {});
+  c.shotList = c.shotList || ""; c.script = c.script || "";
+  const isShoot = c.platform === "Shoot";
+  setHeader({eyebrow: existing ? (isShoot ? "Shoot day" : "Post planner") : "Plan a post", title: c.title || (isShoot ? "New shoot" : "New post"), back:true});
   const opt = (list, val, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map(o => `<option ${o===val?"selected":""}>${esc(o)}</option>`).join("");
   const entryOpts = entries.slice().sort((a,b) => (b.date||"").localeCompare(a.date||"")).map(e => `<option value="${esc(e.id)}" ${e.id===c.entryId?"selected":""}>${esc(e.name || "Untitled pour")} · ${esc(fmtDate(e.date))}</option>`).join("");
-  $("#view").innerHTML = `<form class="item-f" id="itF" novalidate><section class="sec">
-    <div class="fg">
-      <div class="f wide"><label for="i-title">Title</label><input id="i-title" name="title" value="${esc(c.title)}" placeholder="e.g. Blind Friday: $25 vs $60 bourbon" autocomplete="off"></div>
-      <div class="f"><label for="i-platform">Platform</label><select id="i-platform" name="platform">${opt(PLATFORMS, c.platform)}</select></div>
-      <div class="f"><label for="i-status">Status</label><select id="i-status" name="status">${opt(STATUSES, c.status)}</select></div>
-      <div class="f"><label for="i-pillar">Pillar</label><select id="i-pillar" name="pillar">${opt(PILLARS, c.pillar, "None")}</select></div>
-      <div class="f"><label for="i-series">Series</label><input id="i-series" name="series" list="seriesList" value="${esc(c.series)}" autocomplete="off"><datalist id="seriesList">${SERIES.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
-      <div class="f"><label for="i-shoot">Shoot date</label><input id="i-shoot" name="shootDate" type="date" value="${esc(c.shootDate)}"></div>
-      <div class="f"><label for="i-post">Post date</label><input id="i-post" name="postDate" type="date" value="${esc(c.postDate)}"></div>
-      <div class="f"><label for="i-time">Post time</label><input id="i-time" name="time" type="time" value="${esc(c.time)}"></div>
-      <div class="f wide"><label for="i-hook">Hook (first 3 seconds)</label><input id="i-hook" name="hook" value="${esc(c.hook)}" autocomplete="off"></div>
-      <div class="f wide"><label for="i-notes">Notes / shot list</label><textarea id="i-notes" name="notes">${esc(c.notes)}</textarea></div>
-      <div class="f wide"><label for="i-link">Link once posted</label><input id="i-link" name="link" type="url" inputmode="url" value="${esc(c.link)}" placeholder="YouTube links show on your website after you publish"></div>
-      <div class="f wide"><label for="i-entry">Journal entry</label><select id="i-entry" name="entryId"><option value="">None</option>${entryOpts}</select></div>
-    </div></section>
+  const shots = c.shotList.split("\n").filter(s => s.trim()).length;
+  $("#view").innerHTML = `<form class="item-f planner" id="itF" novalidate>
+    <div class="editor"><nav class="steps" aria-label="Sections">${[["pl-idea","Idea"],["pl-dates","Dates"],["pl-shots","Shot list"],["pl-script","Script"],["pl-after","After posting"]].map(([id,l],i) => `<a href="#${id}"><span class="k">${i+1}</span>${l}</a>`).join("")}</nav>
+    <div class="pl-body">
+    <section class="sec" id="pl-idea"><h2 class="sec-h">Content idea</h2>
+      <div class="fg">
+        <div class="f wide"><label for="i-title">Content idea</label><input id="i-title" name="title" value="${esc(c.title)}" placeholder="e.g. Blind Friday: $25 vs $60 bourbon" autocomplete="off"></div>
+        <div class="f"><label for="i-platform">Platform</label><select id="i-platform" name="platform">${opt(PLATFORMS, c.platform)}</select></div>
+        <div class="f"><label for="i-status">Status</label><select id="i-status" name="status">${opt(STATUSES, c.status)}</select></div>
+        <div class="f"><label for="i-pillar">Pillar</label><select id="i-pillar" name="pillar">${opt(PILLARS, c.pillar, "None")}</select></div>
+        <div class="f"><label for="i-series">Series</label><input id="i-series" name="series" list="seriesList" value="${esc(c.series)}" autocomplete="off"><datalist id="seriesList">${SERIES.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
+        <div class="f wide"><label for="i-hook">Hook (first 3 seconds)</label><input id="i-hook" name="hook" value="${esc(c.hook)}" autocomplete="off" placeholder="The line you open on"></div>
+      </div></section>
+    <section class="sec" id="pl-dates"><h2 class="sec-h">Dates</h2>
+      <div class="fg">
+        <div class="f"><label for="i-shoot">Shoot date</label><input id="i-shoot" name="shootDate" type="date" value="${esc(c.shootDate)}"></div>
+        <div class="f"><label for="i-post">Post date</label><input id="i-post" name="postDate" type="date" value="${esc(c.postDate)}"></div>
+        <div class="f"><label for="i-time">Post time</label><input id="i-time" name="time" type="time" value="${esc(c.time)}"></div>
+      </div>
+      <p class="muted small" style="margin:10px 0 0">The post date puts it on your calendar. Publish plan updates the strategy site’s calendar.</p></section>
+    <section class="sec" id="pl-shots"><h2 class="sec-h">Shot list <span class="muted small" id="shotCount">${shots ? shots + (shots === 1 ? " shot" : " shots") : ""}</span></h2>
+      <div class="f wide"><label for="i-shots" class="sr">Shot list</label><textarea id="i-shots" name="shotList" class="shots" placeholder="One shot per line, e.g.&#10;Wide: bottle on the bar, warm light&#10;Macro: the pour into a Glencairn&#10;Close-up: first nose, real reaction&#10;Overhead: journal and glass">${esc(c.shotList)}</textarea></div></section>
+    <section class="sec" id="pl-script"><h2 class="sec-h">Script <span class="muted small" id="wordCount"></span></h2>
+      <div class="f wide"><label for="i-script" class="sr">Script</label><textarea id="i-script" name="script" class="script" placeholder="Hook, then the story, then the verdict or question for the comments.">${esc(c.script)}</textarea></div></section>
+    <section class="sec" id="pl-after"><h2 class="sec-h">Notes and after posting</h2>
+      <div class="fg">
+        <div class="f wide"><label for="i-notes">Notes</label><textarea id="i-notes" name="notes">${esc(c.notes)}</textarea></div>
+        <div class="f wide"><label for="i-link">Link once posted</label><input id="i-link" name="link" type="url" inputmode="url" value="${esc(c.link)}" placeholder="YouTube links show on your website after you publish"></div>
+        <div class="f wide"><label for="i-entry">Journal entry</label><select id="i-entry" name="entryId"><option value="">None</option>${entryOpts}</select></div>
+      </div></section>
+    </div></div>
     <div class="formbar"><span class="msg" id="itMsg"></span>
       ${existing ? `<button class="btn ghost danger" type="button" id="itDel">Delete</button>` : ""}
       <button class="btn ghost" type="button" id="itCancel">Cancel</button>
       <button class="btn primary" type="submit">${existing ? "Save" : "Add to calendar"}</button></div></form>`;
   const f = $("#itF");
+  dirty = false;
+  const words = () => { const n = ($("#i-script").value.match(/\S+/g) || []).length; $("#wordCount").textContent = n ? `${n} words · about ${Math.max(1, Math.round(n / 2.5))} sec spoken` : ""; };
+  const shotN = () => { const n = $("#i-shots").value.split("\n").filter(s => s.trim()).length; $("#shotCount").textContent = n ? n + (n === 1 ? " shot" : " shots") : ""; };
+  words();
+  f.addEventListener("input", () => { dirty = true; });
+  $("#i-script").addEventListener("input", words);
+  $("#i-shots").addEventListener("input", shotN);
   $("#i-title").oninput = e => $("#title").textContent = e.target.value || "New post";
-  $("#itCancel").onclick = () => history.length > 1 ? history.back() : go({name:"plan"});
+  $$(".steps a", f).forEach(x => x.onclick = ev => { ev.preventDefault(); document.querySelector(x.getAttribute("href"))?.scrollIntoView({behavior:"smooth", block:"start"}); });
+  $("#itCancel").onclick = () => { dirty = false; history.length > 1 ? history.back() : go({name:"plan"}); };
   if ($("#itDel")) $("#itDel").onclick = () => {
     $("#itMsg").innerHTML = `Delete this post? <button class="btn small danger" type="button" id="itYes">Delete</button>`;
-    $("#itYes").onclick = async () => { const keep = clone(existing); await deleteItem(c.id); toast("Deleted.", {label:"Undo", run: async () => { await saveItem(keep); render(); }}); history.back(); };
+    $("#itYes").onclick = async () => { const keep = clone(existing); dirty = false; await deleteItem(c.id); toast("Deleted.", {label:"Undo", run: async () => { await saveItem(keep); render(); }}); history.back(); };
   };
   f.onsubmit = async ev => {
     ev.preventDefault();
     const data = Object.fromEntries(new FormData(f).entries());
     if (!data.title.trim()) { $("#itMsg").textContent = "Give it a title."; $("#i-title").focus(); return; }
     Object.assign(c, data, {title:data.title.trim()});
-    await saveItem(c); toast(existing ? "Saved." : "Added to the calendar.");
+    await saveItem(c); dirty = false; toast(existing ? "Saved." : "Added to the calendar.");
     history.length > 1 ? history.back() : go({name:"plan"});
   };
+  // Cmd/Ctrl+S saves (Magic Keyboard)
+  f.addEventListener("keydown", ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key === "s") { ev.preventDefault(); f.requestSubmit(); } });
 }
 
 /* ---------- Ideas ---------- */
@@ -1004,34 +1076,59 @@ function ghError(status, cfg){
   return new Error(m);
 }
 let publishing = false;
-async function publishSite(logEl){
+// What the public strategy site may show: titles, platforms and dates. Never scripts, shot lists, hooks or notes.
+function buildPlanData(){
+  return content.filter(c => c.title && (c.postDate || c.shootDate))
+    .sort((a,b) => ((a.postDate||a.shootDate) + (a.time||"")).localeCompare((b.postDate||b.shootDate) + (b.time||"")))
+    .map(c => ({id:c.id, title:c.title, platform:c.platform, pillar:c.pillar || "", series:c.series || "",
+      shootDate:c.shootDate || "", postDate:c.postDate || "", time:c.time || "", theme:c.theme || ""}));
+}
+async function publishSite(logEl, {only} = {}){
   // Use what's typed in the settings form, even if Save wasn't tapped.
   const form = $("#ghF");
   if (form) {
     const d = Object.fromEntries(new FormData(form).entries()); for (const k in d) d[k] = d[k].trim();
     const cur = kv.github || {};
-    const next = {owner:d.owner, repo:d.repo, branch:d.branch || "main", dir:d.dir || "src/data", token:d.token};
-    if (JSON.stringify(next) !== JSON.stringify({owner:cur.owner, repo:cur.repo, branch:cur.branch, dir:cur.dir, token:cur.token})) await setKV("github", next);
+    const next = {owner:d.owner, repo:d.repo, strategyRepo:d.strategyRepo || "", branch:d.branch || "main", dir:d.dir || "src/data", token:d.token};
+    if (JSON.stringify(next) !== JSON.stringify({owner:cur.owner, repo:cur.repo, strategyRepo:cur.strategyRepo || "", branch:cur.branch, dir:cur.dir, token:cur.token})) await setKV("github", next);
   }
   const cfg = kv.github || {};
-  const missing = [!cfg.owner && "GitHub username", !cfg.repo && "website repository", !cfg.token && "access token"].filter(Boolean);
+  const missing = [!cfg.owner && "GitHub username", only !== "plan" && !cfg.repo && "website repository", only === "plan" && !cfg.strategyRepo && "strategy site repository", !cfg.token && "access token"].filter(Boolean);
   if (missing.length) {
     const msg = "Add your " + missing.join(", ").replace(/, ([^,]*)$/, " and $1") + " in GitHub settings, then tap Publish now.";
     logEl.hidden = false; logEl.textContent = msg; toast(msg);
     const det = $(".gh"); if (det) det.open = true;
-    const first = !cfg.owner ? "#g-owner" : !cfg.repo ? "#g-repo" : "#g-token"; $(first)?.focus();
+    const first = !cfg.owner ? "#g-owner" : (only !== "plan" && !cfg.repo) ? "#g-repo" : (only === "plan" && !cfg.strategyRepo) ? "#g-srepo" : "#g-token"; $(first)?.focus();
     return;
   }
   if (!navigator.onLine) { toast("You're offline. Publish when you have signal."); return; }
   if (publishing) return; publishing = true;
   const log = []; logEl.hidden = false; logEl.textContent = "Publishing…";
   try {
-    const {tastings, videos} = await buildSiteData();
-    const a = await ghPutJSON({branch:"main", dir:"src/data", ...cfg}, "tastings.json", "tastings", tastings, log);
-    const b = await ghPutJSON({branch:"main", dir:"src/data", ...cfg}, "videos.json", "videos", videos, log);
-    log.push(a || b ? "Your website rebuilds in about a minute." : "Nothing changed since the last publish.");
-    await setKV("lastPublish", new Date().toISOString());
-    toast(a || b ? "Published." : "Already up to date.");
+    let changed = false, failed = false;
+    if (only !== "plan") {
+      log.push("Website (" + cfg.repo + ")");
+      const {tastings, videos} = await buildSiteData();
+      const a = await ghPutJSON({branch:"main", dir:"src/data", ...cfg}, "tastings.json", "tastings", tastings, log);
+      const b = await ghPutJSON({branch:"main", dir:"src/data", ...cfg}, "videos.json", "videos", videos, log);
+      log.push(a || b ? "Your website rebuilds in about a minute." : "No changes for the website.");
+      changed = changed || a || b;
+      await setKV("lastPublish", new Date().toISOString());
+    }
+    if (cfg.strategyRepo) {
+      if (log.length) log.push("");
+      log.push("Strategy site (" + cfg.strategyRepo + ")");
+      try {
+        const p = await ghPutJSON({...cfg, repo:cfg.strategyRepo, dir:"data"}, "plan.json", "items", buildPlanData(), log);
+        log.push(p ? "The strategy site’s calendar updates in about a minute." : "No changes for the strategy site.");
+        changed = changed || p;
+        await setKV("lastPlanPublish", new Date().toISOString());
+      } catch (e2) {
+        failed = true;
+        log.push(e2.message + (/permission|find/.test(e2.message) ? " Add " + cfg.strategyRepo + " to your token’s repository access on GitHub (edit the token, Repository access → Only select repositories)." : ""));
+      }
+    }
+    toast(failed ? "Partly published. See the details." : changed ? "Published." : "Already up to date.");
   } catch (err) {
     log.push(err && err.message && !/Failed to fetch|NetworkError|Load failed/.test(err.message) ? err.message : "Couldn't reach GitHub. Check your connection and try again.");
     toast("Publish failed.");
@@ -1121,17 +1218,18 @@ async function renderData(){
       <p>Restore a backup from this app, or bring in entries from the claude.ai journal (use its <b>Export backup</b> button, then pick that file here). Entries already on this device are kept unless the import is newer.</p>
       <label class="btn filebtn"><input type="file" accept="application/json,.json" id="impIn">Choose backup file</label></div>
     <div class="card publish"><h2>Publish to your website</h2>
-      <p>Sends pours marked <b>Show on my website</b> (${entries.filter(e => e.showOnSite).length} now) and posted YouTube videos (${content.filter(c => c.status === "Posted" && /^https?:/.test(c.link||"") && /YouTube|Short/.test(c.platform)).length} now) to your website’s GitHub repo. ${kv.lastPublish ? `Last published <b style="color:var(--ink)">${esc(fmtStamp(kv.lastPublish))}</b>.` : "Not published yet."}</p>
+      <p>Sends pours marked <b>Show on my website</b> (${entries.filter(e => e.showOnSite).length} now) and posted YouTube videos (${content.filter(c => c.status === "Posted" && /^https?:/.test(c.link||"") && /YouTube|Short/.test(c.platform)).length} now) to your website’s GitHub repo${(kv.github||{}).strategyRepo ? `, and your calendar (titles, platforms and dates only) to the strategy site` : ""}. ${kv.lastPublish ? `Last published <b style="color:var(--ink)">${esc(fmtStamp(kv.lastPublish))}</b>.` : "Not published yet."}</p>
       <div class="btnrow"><button class="btn primary" type="button" id="pubBtn">Publish now</button></div>
       <pre class="publog" id="pubLog" hidden></pre>
       <details class="gh" ${(kv.github||{}).token ? "" : "open"}><summary>GitHub settings</summary>
         <form id="ghF" class="fg" style="margin-top:10px" autocomplete="off">
           <div class="f"><label for="g-owner">Username</label><input id="g-owner" name="owner" value="${esc((kv.github||{}).owner||"")}" placeholder="e.g. sirNaku" autocapitalize="off" spellcheck="false"></div>
           <div class="f"><label for="g-repo">Website repository</label><input id="g-repo" name="repo" value="${esc((kv.github||{}).repo||"")}" placeholder="e.g. whiskey-student-site" autocapitalize="off" spellcheck="false"></div>
+          <div class="f"><label for="g-srepo">Strategy site repository</label><input id="g-srepo" name="strategyRepo" value="${esc((kv.github||{}).strategyRepo||"")}" placeholder="e.g. whiskey-student-strategy" autocapitalize="off" spellcheck="false"></div>
           <div class="f"><label for="g-branch">Branch</label><input id="g-branch" name="branch" value="${esc((kv.github||{}).branch||"main")}" autocapitalize="off" spellcheck="false"></div>
           <div class="f"><label for="g-dir">Data folder</label><input id="g-dir" name="dir" value="${esc((kv.github||{}).dir||"src/data")}" autocapitalize="off" spellcheck="false"></div>
           <div class="f wide"><label for="g-token">Access token</label><input id="g-token" name="token" type="password" value="${esc((kv.github||{}).token||"")}" placeholder="Paste your token (starts with github_pat_)" autocapitalize="off" spellcheck="false"></div>
-          <p class="muted small f wide" style="margin:0">Use a fine-grained token limited to the website repo only, with <b>Contents: Read and write</b>. It’s stored on this device only and is never included in backups. Each device needs it entered once.</p>
+          <p class="muted small" style="margin:0;grid-column:1/-1">Use a fine-grained token limited to your website and strategy site repos, with <b>Contents: Read and write</b>. It’s stored on this device only and is never included in backups. Each device needs it entered once.</p>
           <div class="f wide"><button class="btn" type="submit">Save settings</button></div></form></details></div>
     <div class="card"><h2>Field notes for Phase 2</h2>
       <p>Export your notes as a Markdown file, grouped by type, ready to share with Claude when you plan the next version.</p>
@@ -1151,7 +1249,7 @@ async function renderData(){
     ev.preventDefault(); const d = Object.fromEntries(new FormData(ev.target).entries());
     for (const k in d) d[k] = d[k].trim();
     if (d.repo === "whiskey-student") toast("That's the app's own repo. Use your website's repo instead.");
-    await setKV("github", {owner:d.owner, repo:d.repo, branch:d.branch || "main", dir:d.dir || "src/data", token:d.token});
+    await setKV("github", {owner:d.owner, repo:d.repo, strategyRepo:d.strategyRepo || "", branch:d.branch || "main", dir:d.dir || "src/data", token:d.token});
     toast("GitHub settings saved on this device."); renderData();
   };
   $("#bkLite").onclick = () => exportBackup(false);
@@ -1168,8 +1266,9 @@ async function renderData(){
   try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) navigator.storage.persist(); } catch {}
   history.replaceState(route, "");
   render();
+  if (migrationNote) setTimeout(() => toast(migrationNote, {label:"See calendar", run:() => { planTab = "calendar"; calMonth = new Date(2026, 11, 1); go({name:"plan", sub:"calendar"}); }}), 600);
   const last = localStorage.getItem("wsj-last-backup");
-  if (entries.length >= 3 && (!last || Date.now() - Date.parse(last) > 14*864e5)) setTimeout(() => { if (!waitingWorker) toast("It's been a while since your last backup.", {label:"Back up", run:() => go({name:"data"})}); }, 1200);
+  if (entries.length >= 3 && (!last || Date.now() - Date.parse(last) > 14*864e5)) setTimeout(() => { if (!waitingWorker && !migrationNote) toast("It's been a while since your last backup.", {label:"Back up", run:() => go({name:"data"})}); }, 1200);
 })();
 
 /* ---------------- updates ----------------
