@@ -3,7 +3,7 @@
    and (from v1.2) the Plan tab: calendar, idea bank, strategy and settings. */
 (() => {
 "use strict";
-const APP_VERSION = "1.3.1";
+const APP_VERSION = "1.3.2";
 let swReg = null, waitingWorker = null;   // service-worker update state (see "updates" below)
 const wideMQ = matchMedia("(min-width: 1000px)");
 const isWide = () => wideMQ.matches;
@@ -45,7 +45,8 @@ function toast(msg, action){
   const t = $("#toast"); clearTimeout(toastTimer);
   t.innerHTML = `<span>${esc(msg)}</span>` + (action ? `<button type="button">${esc(action.label)}</button>` : "");
   if (action) $("button", t).onclick = () => { t.hidden = true; action.run(); };
-  t.hidden = false; toastTimer = setTimeout(() => t.hidden = true, action ? 8000 : 3200);
+  t.classList.toggle("long", msg.length > 60);
+  t.hidden = false; toastTimer = setTimeout(() => t.hidden = true, msg.length > 60 ? 12000 : action ? 8000 : 3200);
 }
 
 /* ---------------- storage (IndexedDB) ---------------- */
@@ -603,8 +604,9 @@ const PILLAR_KEY = {"Tasting & Reviews":"tasting","Learning Journey POV":"journe
 const STATUSES = ["Idea","Planned","Scripted","Shot","Edited","Scheduled","Posted"];
 const PLATFORMS = ["Instagram Reel","Instagram Reel + Short","Instagram Carousel","Instagram Story","Instagram Trial Reel","YouTube","YouTube Short","Shoot"];
 const SERIES = ["Buy / Bar Pour / Pass","Blind Friday","Study Hall","Whiskey in 60","Lost Bottles","What I Got Wrong","Behind the Bar","Distillery Diaries","Ma-RYE-land","Journal Flip"];
-const IG_GOAL = 1000, PLAN_START = "2026-11-30", GOAL_DATE = "2027-02-21";
-// Pace targets for the 12-week plan. The starting line is your last logged count on or before Nov 30.
+const IG_GOAL = 1000, PLAN_START = "2026-12-06", GOAL_DATE = "2027-02-28";
+const PLAN_WEEK1 = "2026-12-07"; // no open template slots before Week 1 (launch day only has the re-intro Reel)
+// Pace targets for the 12-week plan. The starting line is your last logged count on or before Dec 6.
 function checkpoints(){
   const before = (kv.metrics || []).filter(m => m.ig != null && m.date <= PLAN_START).sort((a,b) => a.date.localeCompare(b.date));
   const base = before.length ? before[before.length - 1].ig : 533;
@@ -649,7 +651,7 @@ async function seedPlan(){
   await loadPlan();
 }
 
-/* Calendar v2 (Nov 30 start). Replaces the first 12-week calendar, but keeps any post you edited
+/* Calendar v3 (Sat Dec 5 shoot, Sun Dec 6 launch). Replaces the earlier 12-week calendars, but keeps any post you edited
    (script, shot list, link, status, dates, hook or notes changed) exactly as you left it. */
 const docHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "-" + s.length; };
 async function migrateCalendar(){
@@ -673,12 +675,12 @@ async function migrateCalendar(){
   for (const d of S.docs) {
     const cur = kv["doc:" + d.id], old = (S.retiredDocs || {})[d.id];
     if (!cur) tx.objectStore("kv").put({key:"doc:" + d.id, value:{...d, updatedAt:now}});
-    else if (old && cur.markdown !== d.markdown) { if (docHash(cur.markdown) === old) tx.objectStore("kv").put({key:"doc:" + d.id, value:{...d, updatedAt:now}}); else docKept = true; }
+    else if (old && cur.markdown !== d.markdown) { if ([].concat(old).includes(docHash(cur.markdown))) tx.objectStore("kv").put({key:"doc:" + d.id, value:{...d, updatedAt:now}}); else docKept = true; }
   }
   tx.objectStore("kv").put({key:"calendar", value:S.calendar});
   await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
   await loadPlan();
-  migrationNote = "Your calendar now starts Mon Nov 30 and runs to Feb 21." + (kept ? ` ${kept} post${kept === 1 ? "" : "s"} you’d edited ${kept === 1 ? "was" : "were"} kept as you left ${kept === 1 ? "it" : "them"}.` : "") + (docKept ? " Your edited growth plan was kept." : "");
+  migrationNote = "New calendar: shoot Sat Dec 5, first post Sun Dec 6, goal Feb 28." + (kept ? ` ${kept} edited post${kept === 1 ? " was" : "s were"} kept on ${kept === 1 ? "its" : "their"} old date. Move or delete ${kept === 1 ? "it" : "them"}.` : "") + (docKept ? " Your edited Strategy docs were kept." : "");
 }
 
 let planTab = "today", weekOffset = 0, calMode = "month";
@@ -721,7 +723,7 @@ function renderToday(){
   const weeksLeft = Math.max(1, (dateOf(GOAL_DATE) - dateOf(t)) / (7 * 864e5));
   const perWeek = Math.max(0, Math.ceil((IG_GOAL - ig) / weeksLeft));
   const pct = Math.min(100, Math.round(ig / IG_GOAL * 100));
-  const pace = ig >= IG_GOAL ? `<b class="ok">Goal reached.</b> Time for media kit v1.` : t < PLAN_START ? `Posting starts <b>Mon Nov 30</b>. Log your count that morning as your starting line.` : ig >= expected ? `<b class="ok">On pace</b> (target today ≈ ${expected}).` : `<b class="warn">${expected - ig} behind pace</b> (target today ≈ ${expected}). See Growth plan §9.`;
+  const pace = ig >= IG_GOAL ? `<b class="ok">Goal reached.</b> Time for media kit v1.` : t < PLAN_START ? `First shoot <b>Sat Dec 5</b>, first post <b>Sun Dec 6</b>. Log your count that morning as your starting line.` : ig >= expected ? `<b class="ok">On pace</b> (target today ≈ ${expected}).` : `<b class="warn">${expected - ig} behind pace</b> (target today ≈ ${expected}). See Growth plan §9.`;
 
   // this week
   const weekHTML = days.map(d => {
@@ -729,7 +731,7 @@ function renderToday(){
     const items = content.filter(c => itemDate(c) === ds).sort((a,b) => (a.time||"99").localeCompare(b.time||"99"));
     const used = new Set();
     const rows = [];
-    for (const s of template.filter(s => s.day === d.getDay())) {
+    for (const s of (ds < PLAN_WEEK1 ? [] : template.filter(s => s.day === d.getDay()))) {
       const m = items.find(c => !used.has(c.id) && c.platform !== "Shoot" && (c.platform === s.platform || c.platform.startsWith(s.platform)));
       if (m) { used.add(m.id); rows.push(itemRow(m, s.time)); }
       else rows.push(`<li class="slot open"><span class="tm">${esc(fmtTime(s.time))}</span><span class="what"><span class="ti">${esc(s.slot)}</span><span class="meta">${esc(s.platform)} · open slot</span></span>
@@ -751,16 +753,16 @@ function renderToday(){
         <div class="goal-n"><span class="big">${ig}</span><span class="muted"> / ${IG_GOAL} followers</span></div>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${IG_GOAL}" aria-valuenow="${ig}" aria-label="Followers toward ${IG_GOAL}"><span style="width:${pct}%"></span></div>
         <p>${pace}</p>
-        <p class="muted small">${ig < IG_GOAL ? `Needs about <b>${perWeek} a week</b> to reach ${IG_GOAL} by Feb 21.` : ""}${next && ig < IG_GOAL ? ` Next checkpoint: ${next[1]} by ${fmtDate(next[0])}.` : ""}${lastYT ? ` YouTube: <b>${lastYT.yt}</b> subscribers.` : ""}</p>
+        <p class="muted small">${ig < IG_GOAL ? `Needs about <b>${perWeek} a week</b> to reach ${IG_GOAL} by Feb 28.` : ""}${next && ig < IG_GOAL ? ` Next checkpoint: ${next[1]} by ${fmtDate(next[0])}.` : ""}${lastYT ? ` YouTube: <b>${lastYT.yt}</b> subscribers.` : ""}</p>
         <form class="logf" id="logF"><label class="sr" for="lgIG">Instagram followers</label><input id="lgIG" type="number" inputmode="numeric" min="0" placeholder="IG followers">
           <label class="sr" for="lgYT">YouTube subscribers</label><input id="lgYT" type="number" inputmode="numeric" min="0" placeholder="YT subs">
           <button class="btn small primary" type="submit">Log</button></form>
-        <p class="muted small" style="margin:6px 0 0">${lastIG ? `Last logged ${fmtDate(lastIG.date)}.` : ""} Log on Sundays after the shoot.</p></div>
+        <p class="muted small" style="margin:6px 0 0">${lastIG ? `Last logged ${fmtDate(lastIG.date)}.` : ""} Log on Saturdays after the shoot.</p></div>
       <div class="card counter-c o4"><div class="label">Whiskey counter</div><div class="goal-n"><span class="big">${bottles}</span><span class="muted"> / 100 bottles</span></div>
         <div class="bar"><span style="width:${Math.min(100, bottles)}%"></span></div></div>
       <div class="card o3"><div class="label">Next shoot</div>
         ${shoot ? `<h3 class="sh-t"><button class="linkbtn" type="button" data-item="${esc(shoot.id)}">${esc(shoot.title)}</button></h3><p class="muted small" style="margin:2px 0 8px">${esc(shortDate(shoot.shootDate))}</p><p class="small" style="white-space:pre-wrap;margin:0">${esc(shoot.notes)}</p>`
-          : `<p class="muted small">No shoot planned. Sunday is batch-shoot day.</p>`}</div>
+          : `<p class="muted small">No shoot planned. Saturday is batch-shoot day.</p>`}</div>
       <div class="card o5"><div class="label">Pipeline</div><div class="pipe">${STATUSES.filter(s => s !== "Idea").map(s => `<div><b>${counts[s]||0}</b><span>${s}</span></div>`).join("")}</div></div>
     </div>
     <div class="today-main">

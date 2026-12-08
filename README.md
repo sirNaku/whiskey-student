@@ -1,10 +1,19 @@
-# Whiskey Student — Phase 1 (v1.3.1)
+# Whiskey Student — Phase 1 (v1.3.2)
 
 Personal whiskey tasting journal and content planner that installs on your iPhone or iPad Pro like an app. Everything (entries, photos, field notes, calendar, ideas and strategy) is saved on the device itself. It works offline, which helps at distilleries and in rickhouses with no signal.
 
 One app, one link: the layout adapts to the screen it's on.
 
-## v1.3.1: calendar starts Nov 29 / Nov 30
+## v1.3.2: launch moves to Sat Dec 5 / Sun Dec 6, shoots on Saturdays
+
+- First batch shoot **Sat Dec 5**; the re-intro Reel goes up **Sun Dec 6** as the launch post. Weeks 1–12 run **Mon Dec 7 – Sun Feb 28, 2027**.
+- **Batch shoots are on Saturdays now** (daytime, before your shift). Sunday is Reel editing; Monday is a light day.
+- Holiday posts and the distillery trips didn't move: gift guide Sat Dec 12, light weeks at Christmas and New Year's, Burns Night Mon Jan 25, Valentine's Fri Feb 12, rye trail Sun Jan 17, Catoctin Creek Sun Feb 7.
+- The old Week 2 (American whiskey rules, with the $25 vs $60 bourbon blind) is now Week 12, together with the 12-week check-in.
+- **Goal:** 1,000 Instagram followers by **Feb 28**. Checkpoints: 700 by Dec 31, 850 by Jan 31.
+- The update works from v1.3.0 or v1.3.1. Posts you never touched are replaced. Posts you edited stay on their old dates, so move or delete them. The Strategy and Growth plan docs are updated unless you edited them.
+
+## v1.3.1: calendar starts Nov 29 / Nov 30 (superseded by v1.3.2)
 
 - The 12-week calendar now starts with the first batch shoot on **Sun Nov 29** and the first post on **Mon Nov 30**, running to **Sun Feb 21, 2027**. Holiday posts sit on their real dates (gift guide in Week 1, light weeks at Christmas and New Year's, Burns Night on Mon Jan 25, Valentine's in Week 11).
 - Distillery shoots: Frederick County rye trail **Sun Jan 17**, Catoctin Creek **Sun Feb 7**.
