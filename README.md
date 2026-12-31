@@ -1,10 +1,40 @@
-# Whiskey Student — Phase 1 (v1.3.2)
+# Whiskey Papi — Phase 1 (v1.4.0)
 
 Personal whiskey tasting journal and content planner that installs on your iPhone or iPad Pro like an app. Everything (entries, photos, field notes, calendar, ideas and strategy) is saved on the device itself. It works offline, which helps at distilleries and in rickhouses with no signal.
 
 One app, one link: the layout adapts to the screen it's on.
 
-## v1.3.2: launch moves to Sat Dec 5 / Sun Dec 6, shoots on Saturdays
+## v1.4.0: Whiskey Papi, with YouTube on Wednesdays and Fridays
+
+- The app is now called **Whiskey Papi**. The repository, web address, saved journal and backups are unchanged. Don't delete the app from your Home Screen to get the new name there: deleting it can erase everything saved on the device.
+- Two long YouTube videos a week: **Wednesday 3 pm** (produced) and **Friday 3 pm** (loose, low-edit). The trailer Reel moves to Wednesday 7 pm and the Learning Journey Reel to Thursday 6:30 pm. St. Patrick's week keeps its video on Tue Mar 16.
+- The channel intro posts **Wed Jan 6**. The first Friday video is Evan Williams Bottled-in-Bond on **Jan 8**.
+- New titles for Laphroaig, Catoctin Creek and the 291 Reel. Work you'd saved on those posts moves with them.
+- **Icons fixed:** upload the `icons` folder. The app looks for its icons there, and without them it can't work offline or offer updates.
+- Updates straight from any version since v1.2, so earlier updates can be skipped.
+
+## v1.3.5: YouTube intro video opens the channel
+
+- The Thu Jan 7 YouTube video and its trailer Reel are now the channel intro, filmed Wed Dec 30. The Buffalo Trace review moves to the idea bank.
+- Updates straight from any version since v1.2, so earlier updates can be skipped.
+
+## v1.3.4: 291 Colorado Whiskey added
+
+- New distillery shoot **Wed Jan 6** in Colorado Springs, with a shot list. It feeds the Wed Jan 13 Reel, the Thu Jan 21 YouTube vlog and trailer, and the Sun Jan 24 Short.
+- "Scotch Whisky Regions Explained" moves from Jan 21 to **Thu Feb 4**. "Single Malt vs Blended Scotch" moves to the idea bank.
+- Updates straight from any version since v1.2, so v1.3.3 can be skipped.
+
+## v1.3.3: launch moves to Mon Jan 4, 2027
+
+- Five launch shoot days, **Tue Dec 29 – Sat Jan 2**, cover all of Week 1. Each has a shot list; tap the shoot in **Plan → Calendar** to open it.
+- First post is the re-intro Reel on **Mon Jan 4**. Weeks 1–12 run **Mon Jan 4 – Sun Mar 28, 2027**.
+- Week 2's batch shoot is **Mon Jan 11**. Saturday batch shoots start **Jan 16**.
+- Dates that didn't move: Burns Night Mon Jan 25, Valentine's Fri Feb 12, rye trail Sun Jan 17, Catoctin Creek Sun Feb 7. St. Patrick's Day and International Whisk(e)y Day are now inside the 12 weeks.
+- Gift-season and New Year posts moved to the idea bank for next year.
+- **Goal:** 1,000 Instagram followers by **Mar 28**. Checkpoints: 680 by Jan 31, 840 by Feb 28. Your count logged on or before Jan 4 is the starting line.
+- The update works from any version since v1.2. Posts you never touched are replaced. **Posts you worked on move to their new date with your script, shot list, hook and notes.** Anything you've already posted or renamed, or that isn't in the new calendar, stays where it was.
+
+## v1.3.2 (superseded by v1.3.3): launch moves to Sat Dec 5 / Sun Dec 6, shoots on Saturdays
 
 - First batch shoot **Sat Dec 5**; the re-intro Reel goes up **Sun Dec 6** as the launch post. Weeks 1–12 run **Mon Dec 7 – Sun Feb 28, 2027**.
 - **Batch shoots are on Saturdays now** (daytime, before your shift). Sunday is Reel editing; Monday is a light day.

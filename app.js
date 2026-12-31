@@ -1,9 +1,9 @@
-/* Whiskey Student, Phase 1 (personal use).
+/* Whiskey Papi (formerly Whiskey Student), Phase 1 (personal use).
    Everything is stored on this device in IndexedDB: entries, photos, field notes,
    and (from v1.2) the Plan tab: calendar, idea bank, strategy and settings. */
 (() => {
 "use strict";
-const APP_VERSION = "1.3.2";
+const APP_VERSION = "1.4.0";
 let swReg = null, waitingWorker = null;   // service-worker update state (see "updates" below)
 const wideMQ = matchMedia("(min-width: 1000px)");
 const isWide = () => wideMQ.matches;
@@ -138,7 +138,7 @@ $$(".tabs button").forEach(b => b.onclick = () => {
 
 function setHeader({eyebrow = "Tasting journal", title = null, back = false, actions = ""} = {}){
   $("#eyebrow").textContent = eyebrow;
-  $("#title").innerHTML = title == null ? `Whiskey <span>Student</span>` : esc(title);
+  $("#title").innerHTML = title == null ? `Whiskey <span>Papi</span>` : esc(title);
   $("#backBtn").hidden = !back;
   $("#topActions").innerHTML = actions;
   const tab = route.name === "entry" ? "journal" : route.name === "edit" ? (route.isNew ? "new" : "journal") : route.name === "item" ? "plan" : route.name;
@@ -604,13 +604,13 @@ const PILLAR_KEY = {"Tasting & Reviews":"tasting","Learning Journey POV":"journe
 const STATUSES = ["Idea","Planned","Scripted","Shot","Edited","Scheduled","Posted"];
 const PLATFORMS = ["Instagram Reel","Instagram Reel + Short","Instagram Carousel","Instagram Story","Instagram Trial Reel","YouTube","YouTube Short","Shoot"];
 const SERIES = ["Buy / Bar Pour / Pass","Blind Friday","Study Hall","Whiskey in 60","Lost Bottles","What I Got Wrong","Behind the Bar","Distillery Diaries","Ma-RYE-land","Journal Flip"];
-const IG_GOAL = 1000, PLAN_START = "2026-12-06", GOAL_DATE = "2027-02-28";
-const PLAN_WEEK1 = "2026-12-07"; // no open template slots before Week 1 (launch day only has the re-intro Reel)
-// Pace targets for the 12-week plan. The starting line is your last logged count on or before Dec 6.
+const IG_GOAL = 1000, PLAN_START = "2027-01-04", GOAL_DATE = "2027-03-28", YT_GOAL = 100;
+const PLAN_WEEK1 = "2027-01-04"; // no open template slots before Week 1
+// Pace targets for the 12-week plan. The starting line is your last logged count on or before Jan 4.
 function checkpoints(){
   const before = (kv.metrics || []).filter(m => m.ig != null && m.date <= PLAN_START).sort((a,b) => a.date.localeCompare(b.date));
   const base = before.length ? before[before.length - 1].ig : 533;
-  return [[PLAN_START, base], ["2026-12-31", 700], ["2027-01-31", 850], [GOAL_DATE, IG_GOAL]];
+  return [[PLAN_START, base], ["2027-01-31", 680], ["2027-02-28", 840], [GOAL_DATE, IG_GOAL]];
 }
 const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const pkey = p => PILLAR_KEY[p] || "none";
@@ -651,8 +651,9 @@ async function seedPlan(){
   await loadPlan();
 }
 
-/* Calendar v3 (Sat Dec 5 shoot, Sun Dec 6 launch). Replaces the earlier 12-week calendars, but keeps any post you edited
-   (script, shot list, link, status, dates, hook or notes changed) exactly as you left it. */
+/* Calendar v5 (shoots Dec 29 – Jan 2, first post Mon Jan 4, 2027). Replaces the earlier 12-week calendars.
+   A post you worked on (script, shot list, hook, notes, status or journal entry) moves to its new date with your work intact
+   when the new calendar has the same post. Anything already posted, renamed, or no longer on the calendar stays as you left it. */
 const docHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "-" + s.length; };
 async function migrateCalendar(){
   const S = window.WS_SEED;
@@ -661,15 +662,26 @@ async function migrateCalendar(){
   const untouched = c => { const r = R[c.id]; if (!r) return false;
     return c.title === r.title && (c.postDate||"") === r.postDate && (c.shootDate||"") === r.shootDate && (c.time||"") === r.time &&
       (c.hook||"") === r.hook && (c.notes||"") === r.notes && c.status === r.status && c.platform === r.platform && (c.pillar||"") === r.pillar &&
-      !c.shotList && !c.script && !c.link && !c.entryId; };
+      (c.shotList||"") === (r.shotList||"") && !c.script && !c.link && !c.entryId; };
+  const fresh = new Map(), twice = new Set(), key = c => c.title + "|" + c.platform;
+  for (const c of S.content) { if (fresh.has(key(c))) twice.add(key(c)); fresh.set(key(c), c); }
+  const match = c => twice.has(key(c)) ? S.content.find(x => key(x) === key(c) && x.postDate === c.postDate) : fresh.get(key(c)); // weekly repeats match by date
+  const renamed = c => { const n = (S.renames || {})[key(c)]; return n ? {...c, title:n} : c; }; // same post, new title
+  const has = new Set(content.map(c => c.id)), moved = new Map(), mergeText = (mine, old, now) => mine && mine !== old ? mine : now || "";
   let kept = 0, docKept = false;
   const tx = idb.transaction(["content","ideas","kv"], "readwrite");
   for (const c of content) {
     if (!R[c.id]) continue;
-    if (untouched(c)) tx.objectStore("content").delete(c.id); else kept++;
+    if (untouched(c)) { tx.objectStore("content").delete(c.id); continue; }
+    if (c.status === "Posted" || c.link) continue; // history: leave it where it is
+    const r = R[c.id], n = c.title === r.title && match(renamed(c));
+    if (n && !has.has(n.id) && !moved.has(n.id)) {
+      moved.set(n.id, {...n, status:c.status, hook:mergeText(c.hook, r.hook, n.hook), notes:mergeText(c.notes, r.notes, n.notes),
+        shotList:mergeText(c.shotList, r.shotList || "", n.shotList), script:c.script || "", entryId:c.entryId || ""});
+      tx.objectStore("content").delete(c.id);
+    } else kept++;
   }
-  const have = new Set(content.map(c => c.id));
-  for (const c of S.content) if (!have.has(c.id)) tx.objectStore("content").put({...c, createdAt:now, updatedAt:now});
+  for (const c of S.content) if (!has.has(c.id)) tx.objectStore("content").put({...(moved.get(c.id) || c), createdAt:now, updatedAt:now});
   const haveIdeas = new Set(ideas.map(x => x.id));
   for (const x of S.ideas) if (!haveIdeas.has(x.id)) tx.objectStore("ideas").put({...x, updatedAt:now});
   for (const d of S.docs) {
@@ -678,9 +690,10 @@ async function migrateCalendar(){
     else if (old && cur.markdown !== d.markdown) { if ([].concat(old).includes(docHash(cur.markdown))) tx.objectStore("kv").put({key:"doc:" + d.id, value:{...d, updatedAt:now}}); else docKept = true; }
   }
   tx.objectStore("kv").put({key:"calendar", value:S.calendar});
+  tx.objectStore("kv").put({key:"template", value:S.template});
   await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
   await loadPlan();
-  migrationNote = "New calendar: shoot Sat Dec 5, first post Sun Dec 6, goal Feb 28." + (kept ? ` ${kept} edited post${kept === 1 ? " was" : "s were"} kept on ${kept === 1 ? "its" : "their"} old date. Move or delete ${kept === 1 ? "it" : "them"}.` : "") + (docKept ? " Your edited Strategy docs were kept." : "");
+  migrationNote = "Calendar updated: YouTube videos on Wednesdays and Fridays, starting Wed Jan 6. First post Mon Jan 4." + (moved.size ? ` ${moved.size} post${moved.size === 1 ? "" : "s"} you worked on moved with it.` : "") + (kept ? ` ${kept} edited post${kept === 1 ? " was" : "s were"} kept on ${kept === 1 ? "its" : "their"} old date. Move or delete ${kept === 1 ? "it" : "them"}.` : "") + (docKept ? " Your edited Strategy docs were kept." : "");
 }
 
 let planTab = "today", weekOffset = 0, calMode = "month";
@@ -723,7 +736,7 @@ function renderToday(){
   const weeksLeft = Math.max(1, (dateOf(GOAL_DATE) - dateOf(t)) / (7 * 864e5));
   const perWeek = Math.max(0, Math.ceil((IG_GOAL - ig) / weeksLeft));
   const pct = Math.min(100, Math.round(ig / IG_GOAL * 100));
-  const pace = ig >= IG_GOAL ? `<b class="ok">Goal reached.</b> Time for media kit v1.` : t < PLAN_START ? `First shoot <b>Sat Dec 5</b>, first post <b>Sun Dec 6</b>. Log your count that morning as your starting line.` : ig >= expected ? `<b class="ok">On pace</b> (target today ≈ ${expected}).` : `<b class="warn">${expected - ig} behind pace</b> (target today ≈ ${expected}). See Growth plan §9.`;
+  const pace = ig >= IG_GOAL ? `<b class="ok">Goal reached.</b> Time for media kit v1.` : t < PLAN_START ? `Shooting <b>Dec 29 – Jan 2</b>, first post <b>Mon Jan 4</b>. Log your count that morning as your starting line.` : ig >= expected ? `<b class="ok">On pace</b> (target today ≈ ${expected}).` : `<b class="warn">${expected - ig} behind pace</b> (target today ≈ ${expected}). See Growth plan §9.`;
 
   // this week
   const weekHTML = days.map(d => {
@@ -753,7 +766,7 @@ function renderToday(){
         <div class="goal-n"><span class="big">${ig}</span><span class="muted"> / ${IG_GOAL} followers</span></div>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${IG_GOAL}" aria-valuenow="${ig}" aria-label="Followers toward ${IG_GOAL}"><span style="width:${pct}%"></span></div>
         <p>${pace}</p>
-        <p class="muted small">${ig < IG_GOAL ? `Needs about <b>${perWeek} a week</b> to reach ${IG_GOAL} by Feb 28.` : ""}${next && ig < IG_GOAL ? ` Next checkpoint: ${next[1]} by ${fmtDate(next[0])}.` : ""}${lastYT ? ` YouTube: <b>${lastYT.yt}</b> subscribers.` : ""}</p>
+        <p class="muted small">${ig < IG_GOAL ? `Needs about <b>${perWeek} a week</b> to reach ${IG_GOAL} by Mar 28.` : ""}${next && ig < IG_GOAL ? ` Next checkpoint: ${next[1]} by ${fmtDate(next[0])}.` : ""}${lastYT ? ` YouTube: <b>${lastYT.yt}</b> of ${YT_GOAL} subscribers by Mar 28.` : ""}</p>
         <form class="logf" id="logF"><label class="sr" for="lgIG">Instagram followers</label><input id="lgIG" type="number" inputmode="numeric" min="0" placeholder="IG followers">
           <label class="sr" for="lgYT">YouTube subscribers</label><input id="lgYT" type="number" inputmode="numeric" min="0" placeholder="YT subs">
           <button class="btn small primary" type="submit">Log</button></form>
@@ -1064,7 +1077,7 @@ async function ghPutJSON(cfg, file, key, list, log){
   if (g.status === 200) { const j = await g.json(); sha = j.sha; try { old = JSON.parse(b64dec(j.content || "")); } catch {} }
   else if (g.status !== 404) throw ghError(g.status, cfg);
   if (old && JSON.stringify(old[key]) === JSON.stringify(list)) { log.push(`${file}: no changes.`); return false; }
-  const body = {message:`Publish from Whiskey Student app: ${list.length} ${key}`, branch:cfg.branch, content:b64enc(JSON.stringify({updated:new Date().toISOString(), [key]:list}, null, 2) + "\n")};
+  const body = {message:`Publish from Whiskey Papi app: ${list.length} ${key}`, branch:cfg.branch, content:b64enc(JSON.stringify({updated:new Date().toISOString(), [key]:list}, null, 2) + "\n")};
   if (sha) body.sha = sha;
   const p = await fetch(api, {method:"PUT", headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body)});
   if (!p.ok) { if (p.status === 404 && !sha) throw new Error(`GitHub couldn't create ${path}. Check the repository, branch and folder names, and that the token has Contents: Read and write on that repo.`); throw ghError(p.status, cfg); }
@@ -1157,14 +1170,14 @@ async function exportBackup(withPhotos){
   if (withPhotos) for (const p of await all("photos")) photos.push({id:p.id, entryId:p.entryId, createdAt:p.createdAt, dataUrl: await blobToDataURL(p.blob)});
   const kvOut = Object.fromEntries(Object.entries(kv).filter(([k]) => k !== "github"));
   const payload = {app:"whiskey-student-journal", format:2, appVersion:APP_VERSION, exportedAt:new Date().toISOString(), entries, notes, photos, plan:{content, ideas, kv:kvOut}};
-  const r = await shareOrDownload(`whiskey-student-backup-${today()}${withPhotos?"":"-no-photos"}.json`, new Blob([JSON.stringify(payload)], {type:"application/json"}));
+  const r = await shareOrDownload(`whiskey-papi-backup-${today()}${withPhotos?"":"-no-photos"}.json`, new Blob([JSON.stringify(payload)], {type:"application/json"}));
   if (r !== "cancelled") { localStorage.setItem("wsj-last-backup", new Date().toISOString()); toast("Backup ready."); renderData(); }
 }
 
 function notesMarkdown(){
   const by = {};
   notes.slice().sort((a,b) => (a.createdAt||"").localeCompare(b.createdAt||"")).forEach(n => (by[n.type] = by[n.type] || []).push(n));
-  let md = `# Whiskey Student — Phase 1 field notes\n\nExported ${fmtStamp(new Date().toISOString())} · ${notes.length} notes · ${entries.length} journal entries logged\n`;
+  let md = `# Whiskey Papi — Phase 1 field notes\n\nExported ${fmtStamp(new Date().toISOString())} · ${notes.length} notes · ${entries.length} journal entries logged\n`;
   for (const t of NOTE_TYPES) { if (!by[t]) continue; md += `\n## ${t}\n\n`; by[t].forEach(n => md += `- [${n.status === "Done" ? "x" : " "}] **${n.area}** (${fmtDate(n.createdAt)}): ${n.text.replace(/\n+/g, " ")}\n`); }
   return md;
 }
@@ -1239,7 +1252,7 @@ async function renderData(){
     <div class="card"><h2>Storage</h2>
       <p>${esc(usage || "Storage details aren't available in this browser.")}${persisted === true ? " Protected from automatic clean-up." : persisted === false ? " The browser may clear it if the device runs low on space." : ""}</p>
       ${persisted === false ? `<button class="btn" type="button" id="persistBtn">Protect my data</button>` : ""}
-      <p style="margin-top:12px;font-size:13px">Whiskey Student · Phase 1 · v${APP_VERSION}</p>
+      <p style="margin-top:12px;font-size:13px">Whiskey Papi · Phase 1 · v${APP_VERSION}</p>
       <div class="btnrow">${waitingWorker ? `<button class="btn primary" type="button" id="updNow">Update to the new version</button>` : `<button class="btn" type="button" id="updCheck">Check for updates</button>`}</div></div>
     <div class="card kbd-card"><h2>Keyboard shortcuts</h2>
       <dl class="kv"><dt><kbd>N</kbd></dt><dd>New pour</dd><dt><kbd>P</kbd></dt><dd>Plan</dd><dt><kbd>/</kbd></dt><dd>Search the journal</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Previous / next entry</dd><dt><kbd>E</kbd></dt><dd>Edit the open entry</dd><dt><kbd>⌘</kbd> <kbd>S</kbd></dt><dd>Save entry</dd></dl></div></div>`;
@@ -1256,7 +1269,7 @@ async function renderData(){
   };
   $("#bkLite").onclick = () => exportBackup(false);
   $("#impIn").onchange = ev => { const f = ev.target.files[0]; ev.target.value = ""; if (f) importFile(f); };
-  $("#mdBtn").onclick = () => shareOrDownload(`whiskey-student-field-notes-${today()}.md`, new Blob([notesMarkdown()], {type:"text/markdown"}));
+  $("#mdBtn").onclick = () => shareOrDownload(`whiskey-papi-field-notes-${today()}.md`, new Blob([notesMarkdown()], {type:"text/markdown"}));
   $("#mdCopy").onclick = async () => { try { await navigator.clipboard.writeText(notesMarkdown()); toast("Field notes copied."); } catch { toast("Copy isn't allowed here. Use Export instead."); } };
   if ($("#persistBtn")) $("#persistBtn").onclick = async () => { const ok = await navigator.storage.persist(); toast(ok ? "Your data is now protected." : "The browser declined. Installing the app to your home screen usually helps."); renderData(); };
 }
