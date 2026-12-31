@@ -1,8 +1,15 @@
-# Whiskey Papi — Phase 1 (v1.4.0)
+# Whiskey Papi — Phase 1 (v1.4.1)
 
 Personal whiskey tasting journal and content planner that installs on your iPhone or iPad Pro like an app. Everything (entries, photos, field notes, calendar, ideas and strategy) is saved on the device itself. It works offline, which helps at distilleries and in rickhouses with no signal.
 
 One app, one link: the layout adapts to the screen it's on.
+
+## v1.4.1: edit your ideas
+
+- **Plan → Ideas** has an **Edit** button on every idea, including the ones that came with the app. Change the title, pillar, format, hook or notes, then **Save**.
+- If you leave with unsaved changes, the app asks first.
+- A post already scheduled from an idea is its own copy. Edit that one in **Plan → Calendar**.
+- Nothing on your calendar moves.
 
 ## v1.4.0: Whiskey Papi, with YouTube on Wednesdays and Fridays
 

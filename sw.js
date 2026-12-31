@@ -1,5 +1,5 @@
 /* Offline support. Bump CACHE when you change any app file so phones pick up the update. */
-const CACHE = "whiskey-papi-v1.4.0";
+const CACHE = "whiskey-papi-v1.4.1";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "seed.js", "manifest.webmanifest"];
 const ICONS = ["icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 const fresh = u => new Request(u, {cache:"reload"}); // skips the browser's copy so a new version never stores old files

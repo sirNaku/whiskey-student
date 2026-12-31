@@ -3,7 +3,7 @@
    and (from v1.2) the Plan tab: calendar, idea bank, strategy and settings. */
 (() => {
 "use strict";
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.4.1";
 let swReg = null, waitingWorker = null;   // service-worker update state (see "updates" below)
 const wideMQ = matchMedia("(min-width: 1000px)");
 const isWide = () => wideMQ.matches;
@@ -112,12 +112,12 @@ async function resizePhoto(file, max = 1600){
 }
 
 /* ---------------- navigation ---------------- */
-let route = {name:"journal"};       // journal | entry | edit | notes | data | plan | item
+let route = {name:"journal"};       // journal | entry | edit | notes | data | plan | item | idea
 let draft = null, dirty = false;
 const listState = {q:"", cat:"", sort:"date"};
 
 function go(next, {push = true} = {}){
-  if ((route.name === "edit" || route.name === "item") && dirty && next.name !== route.name) {
+  if (["edit","item","idea"].includes(route.name) && dirty && next.name !== route.name) {
     toast("You have unsaved changes.", {label:"Discard", run:() => { dirty = false; draft = null; go(next, {push}); }});
     return;
   }
@@ -127,7 +127,7 @@ function go(next, {push = true} = {}){
 }
 window.addEventListener("popstate", ev => {
   const next = ev.state || {name:"journal"};
-  if ((route.name === "edit" || route.name === "item") && dirty) { history.pushState(route, ""); toast("You have unsaved changes.", {label:"Discard", run:() => { dirty = false; draft = null; go(next, {push:false}); }}); return; }
+  if (["edit","item","idea"].includes(route.name) && dirty) { history.pushState(route, ""); toast("You have unsaved changes.", {label:"Discard", run:() => { dirty = false; draft = null; go(next, {push:false}); }}); return; }
   route = next; render(); window.scrollTo({top:0});
 });
 $$(".tabs button").forEach(b => b.onclick = () => {
@@ -141,7 +141,7 @@ function setHeader({eyebrow = "Tasting journal", title = null, back = false, act
   $("#title").innerHTML = title == null ? `Whiskey <span>Papi</span>` : esc(title);
   $("#backBtn").hidden = !back;
   $("#topActions").innerHTML = actions;
-  const tab = route.name === "entry" ? "journal" : route.name === "edit" ? (route.isNew ? "new" : "journal") : route.name === "item" ? "plan" : route.name;
+  const tab = route.name === "entry" ? "journal" : route.name === "edit" ? (route.isNew ? "new" : "journal") : route.name === "item" || route.name === "idea" ? "plan" : route.name;
   $$(".tabs button").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
 }
 $("#backBtn").onclick = () => history.length > 1 ? history.back() : go({name:"journal"});
@@ -155,6 +155,7 @@ function render(){
   if (route.name === "data") return renderData();
   if (route.name === "plan") return renderPlan();
   if (route.name === "item") return renderItem();
+  if (route.name === "idea") return renderIdeaEditor();
   return renderJournal();
 }
 
@@ -950,7 +951,8 @@ function renderIdeas(){
     $("#ideaList").innerHTML = list.length ? list.map(i => `<li class="idea p-${pkey(i.pillar)}" data-id="${esc(i.id)}">
       <div class="ib"><h3>${esc(i.title)}</h3>${i.hook ? `<p class="hook">“${esc(i.hook)}”</p>` : ""}<p class="muted small">${esc([i.format, i.notes].filter(Boolean).join(" — "))}</p>
         <div class="im">${pillarDot(i.pillar)}<span>${esc(i.pillar)}</span>${i.used ? `<span class="used">Scheduled ${i.used}×</span>` : ""}</div></div>
-      <div class="ia"><button class="btn small" type="button" data-sched>Schedule</button></div></li>`).join("") : `<li class="muted" style="padding:16px 4px">No ideas match.</li>`;
+      <div class="ia"><button class="btn small ghost" type="button" data-edit aria-label="Edit ${esc(i.title)}">Edit</button><button class="btn small" type="button" data-sched>Schedule</button></div></li>`).join("") : `<li class="muted" style="padding:16px 4px">No ideas match.</li>`;
+    $$("#ideaList [data-edit]").forEach(b => b.onclick = () => go({name:"idea", id:b.closest("li").dataset.id}));
     $$("#ideaList [data-sched]").forEach(b => b.onclick = () => {
       const li = b.closest("li"); const idea = ideas.find(x => x.id === li.dataset.id);
       const plat = /Carousel/.test(idea.format) ? "Instagram Carousel" : /^YT|YouTube/.test(idea.format) && !/Reel/.test(idea.format) ? "YouTube" : "Instagram Reel";
@@ -977,6 +979,40 @@ function renderIdeas(){
     toast("Idea saved."); ideaFilter = ""; renderIdeas();
   };
   draw();
+}
+
+/* Edit an idea. Posts already scheduled from it are separate copies and don't change. */
+function renderIdeaEditor(){
+  planTab = "ideas";
+  const leave = () => { go({name:"plan", sub:"ideas"}, {push:false}); history.replaceState(route, ""); };
+  const idea = ideas.find(x => x.id === route.id);
+  if (!idea) { route = {name:"plan", sub:"ideas"}; history.replaceState(route, ""); return renderPlan(); }
+  setHeader({eyebrow:"Edit idea", title:idea.title, back:true});
+  $("#view").innerHTML = `<form class="item-f" id="idF" novalidate><section class="sec"><div class="fg">
+      <div class="f wide"><label for="e-title">Title</label><input id="e-title" name="title" value="${esc(idea.title)}" autocomplete="off"></div>
+      <div class="f"><label for="e-pillar">Pillar</label><select id="e-pillar" name="pillar">${PILLARS.map(p => `<option ${p===idea.pillar?"selected":""}>${esc(p)}</option>`).join("")}</select></div>
+      <div class="f"><label for="e-format">Format / length</label><input id="e-format" name="format" value="${esc(idea.format||"")}" placeholder="Reel 45s + YT" autocomplete="off"></div>
+      <div class="f wide"><label for="e-hook">Hook</label><input id="e-hook" name="hook" value="${esc(idea.hook||"")}" placeholder="The line you open on" autocomplete="off"></div>
+      <div class="f wide"><label for="e-notes">Notes</label><textarea id="e-notes" name="notes" rows="8">${esc(idea.notes||"")}</textarea></div>
+    </div>${idea.used ? `<p class="muted small" style="margin:10px 0 0">You’ve already scheduled this idea. Changes here don’t change the post on your calendar.</p>` : ""}</section>
+    <div class="formbar"><span class="msg" id="idMsg" role="status"></span>
+      <button class="btn ghost" type="button" id="idCancel">Cancel</button>
+      <button class="btn primary" type="submit">Save</button></div></form>`;
+  const f = $("#idF"); dirty = false;
+  f.addEventListener("input", () => { dirty = true; });
+  $("#e-title").oninput = e => $("#title").textContent = e.target.value || "Untitled idea";
+  $("#idCancel").onclick = () => { dirty = false; leave(); };
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(f).entries());
+    if (!d.title.trim()) { $("#idMsg").textContent = "Give it a title."; $("#e-title").focus(); return; }
+    await saveIdea({...idea, title:d.title.trim(), pillar:d.pillar, format:d.format.trim(), hook:d.hook.trim(), notes:d.notes.trim()});
+    dirty = false; toast("Idea saved.");
+    if (ideaFilter && ideaFilter !== d.pillar) ideaFilter = ""; // so the idea stays in view
+    leave();
+    document.querySelector(`#ideaList [data-id="${CSS.escape(idea.id)}"]`)?.scrollIntoView({block:"center"});
+  };
+  f.addEventListener("keydown", ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key === "s") { ev.preventDefault(); f.requestSubmit(); } });
 }
 
 /* ---------- Strategy (Markdown documents you can edit) ---------- */
